@@ -7,6 +7,7 @@
 #   idaws status           node'lar, portlar, hotspot, panel adresi
 #   idaws logs             servis loglarini izle
 #   idaws lidar            LiDAR teshisi (zincirin nerede koptugu)
+#   idaws motor            motor/itki testi — suya indirmeden once
 #   idaws serial           bagli seri cihazlarin kimlikleri
 #   idaws hotspot up|down|status
 #   idaws enable           acilista otomatik baslat
@@ -113,6 +114,17 @@ logs)
 
 lidar)   exec "$HERE/scripts/lidar-check.sh" ;;
 serial)  exec "$HERE/scripts/detect-serial.sh" ;;
+
+motor)
+    shift
+    # Otonomi calisiyorsa Pixhawk portunu tutuyor; motor testi baglanamaz.
+    if pgrep -f 'pymavlink_controller_node' >/dev/null 2>&1; then
+        red "Otonomi calisiyor ve Pixhawk portunu tutuyor."
+        echo "  Once durdur:  idaws stop"
+        exit 1
+    fi
+    exec python3 "$HERE/scripts/motor_test.py" "$@"
+    ;;
 hotspot) shift; exec "$HERE/network/hotspot.sh" "${1:-status}" ;;
 
 enable)

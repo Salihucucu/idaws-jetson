@@ -102,6 +102,60 @@ IDAWS_LIDAR=s1 idaws start
 
 ---
 
+## Motor testi — suya indirmeden önce
+
+```bash
+idaws motor --list      # sadece çıkış haritası, motor DÖNMEZ
+idaws motor             # tam dizi, soru-cevaplı kontrol listesi
+```
+
+Karadayken tüm itki zincirini sınar: `pymavlink → Pixhawk → mikser → ESC →
+motor`. Otonominin gerçekte kullandığı yolu (RC override) kullanır, yani
+"testte çalıştı ama otonomide çalışmadı" boşluğu kalmaz.
+
+Her adımda `SERVO_OUTPUT_RAW` okunup beklenen yönle karşılaştırılır, ayrıca
+gözle doğrulama sorulur — çünkü PWM'in doğru olması pervanenin doğru yönde
+döndüğünü kanıtlamaz:
+
+```
+▶ ILERI        SOL 1595 (+95)   SAG 1595 (+95)
+  Iki pervane de ILERI mi itiyor (hava akisi kica dogru)? [e/h]
+```
+
+Dizi: ileri → geri → sağa dönüş → sola dönüş → yalnız sol → yalnız sağ.
+Sonunda sorunları ve **hangi parametreyi değiştireceğini** yazar (ters dönen
+motor için `SERVOn_REVERSED`, sol/sağ takas için `SERVOn_FUNCTION`).
+
+Tezgahta GPS kilidi olmadığından ARM genelde reddedilir:
+
+```bash
+idaws motor --relax-arming    # ARMING_CHECK geçici 0, test sonunda geri yazılır
+```
+
+> **Güvenlik.** Pervaneler döner. Pervaneleri sök ya da tekneyi sabitle.
+> Fırçasız motorlar susuz çalışırken ısınır — varsayılan gaz %25, adım süresi
+> 2 sn. Ctrl-C her an motorları nötrleyip DISARM eder; `--dry-run` hiçbir
+> motor komutu göndermeden tüm kontrolleri yapar.
+
+### Bu test ne yakaladı
+
+İlk çalıştırmada dümen komutunun motorlara **hiç ulaşmadığı** ortaya çıktı.
+`pymavlink_controller_node` dümeni RC kanal 4'e yazıyordu; ArduPilot Rover
+dümeni `RCMAP_ROLL` kanalından (ch1) okur ve **ch4'ü hiç kullanmaz**. Otopilot
+hata vermiyor, komutu sessizce yok sayıyordu — araç yalnızca düz gidiyordu.
+
+SITL ölçümü:
+
+| Gönderilen | SOL | SAG |
+|---|---|---|
+| ch4 = 1700 (eski kod) | 1500 | 1500 |
+| ch1 = 1700 | 1680 | 1320 |
+
+Düzeltme idaws deposunda; bu araç kanal numaralarını otopilottan okuduğu için
+(`RCMAP_ROLL`, `RCMAP_THROTTLE`) farklı kurulumlarda da doğru çalışır.
+
+---
+
 ## Seri portlar
 
 `/dev/ttyUSB0` ve `/dev/ttyUSB1` numaraları çekirdeğin cihazları görme sırasına
@@ -161,6 +215,7 @@ idaws stop           durdur — node'lara SIGINT gider, mp4 kayıtları düzgün
 idaws status         node'lar, portlar, hotspot, panel adresi
 idaws logs           servis loglarını izle
 idaws lidar          LiDAR teşhisi — zincirin nerede koptuğunu söyler
+idaws motor          motor/itki testi — suya indirmeden önce
 idaws serial         bağlı seri cihazların VID/PID/seri numaraları
 idaws hotspot ...    up | down | status
 idaws enable         açılışta otomatik başlat
@@ -219,6 +274,8 @@ yanlış tarafından dönmesi oluyor — kodu okuyarak fark edilmesi zor bir hat
 | Panel açılmıyor | `idaws hotspot status`, sonra `idaws status` |
 | Kamera görüntüsü yok | `web_ui_node.video_source` **`ros`** olmalı; `device` seçilirse yolo ile aynı `/dev/video0`'ı açmaya çalışır ve ikisinden biri kamerayı hiç alamaz |
 | mp4 açılmıyor | Yığın `kill -9` ile durdurulmuş → `idaws stop` kullan |
+| Araç dönmüyor, hep düz gidiyor | Dümen kanalı → `idaws motor --list` ile `RCMAP_ROLL`'u doğrula |
+| Motor testi ARM edemiyor | Tezgahta GPS yok → `idaws motor --relax-arming` |
 
 ---
 
