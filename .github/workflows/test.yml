@@ -1,0 +1,59 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    # Humble ile ayni ortam; Jetson'daki derlemeyle uyumsuzluk yakalanir.
+    container: ros:humble-ros-base-jammy
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bagimliliklar
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3-pytest python3-numpy
+
+      - name: Workspace kur
+        run: |
+          mkdir -p /ws/src
+          ln -s "$GITHUB_WORKSPACE/ros2/idaws_jetson" /ws/src/idaws_jetson
+
+      - name: Derle
+        shell: bash
+        run: |
+          source /opt/ros/humble/setup.bash
+          cd /ws && colcon build --symlink-install
+
+      - name: Hizalama testleri
+        shell: bash
+        run: |
+          source /opt/ros/humble/setup.bash
+          source /ws/install/setup.bash
+          cd "$GITHUB_WORKSPACE/ros2/idaws_jetson"
+          python3 -m pytest test/ -v
+
+      - name: Kabuk betikleri sozdizimi
+        run: |
+          for f in install.sh idaws scripts/*.sh network/hotspot.sh; do
+              bash -n "$f" && echo "OK  $f"
+          done
+
+      - name: Launch dosyasi yuklenebiliyor mu
+        shell: bash
+        run: |
+          source /opt/ros/humble/setup.bash
+          source /ws/install/setup.bash
+          python3 -c "
+          import sys
+          sys.path.insert(0, '/ws/install/idaws_jetson/share/idaws_jetson/launch')
+          import jetson_launch as J
+          J.generate_launch_description()
+          assert 'a1' in J.LIDAR_MODELS
+          print('launch OK, model sayisi:', len(J.LIDAR_MODELS))
+          "

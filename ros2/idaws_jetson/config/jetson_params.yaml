@@ -1,0 +1,123 @@
+# ─────────────────────────────────────────────────────────────
+# IDAWS — gerçek araç (Jetson) parametreleri
+#
+# Simülasyon parametreleri idaws deposunda ayrı durur:
+#   src/idaws_bringup/sim/config/sim_params.yaml
+# Bu dosya yalnızca sahadaki donanım içindir; sim'i etkilemez.
+# ─────────────────────────────────────────────────────────────
+
+# ───────── LiDAR hizalama ─────────
+scan_filter_node:
+  ros__parameters:
+    input_topic: "/scan_raw"
+    output_topic: "/scan"
+    output_frame: "base_link"
+
+    # LiDAR'ın 0° işareti pruvaya göre kaç derece dönük (CCW +).
+    # KALİBRE ET: `idaws lidar` çıktısında pruvanın önündeki hedefin açısını
+    # oku, işaretini ters çevirip buraya yaz. Sıfır bırakmak, montaj hatası
+    # kadar yanlış tarafa kaçmak demektir.
+    yaw_offset_deg: 0.0
+
+    # Tarayıcı baş aşağı monteliyse açı yönü ters döner.
+    mirror: false
+
+    # Gövdenin kendini gördüğü açı aralıkları — "baslangic:bitis" derece.
+    # Boş liste = maske yok. Sahada `idaws lidar` ile araç boştayken sabit
+    # duran dönüşleri bul ve buraya yaz; yoksa collision_avoidance kalıcı
+    # bir engel görüp aracı hiç hareket ettirmez.
+    # Örnek: ["165:195", "-95:-85"]
+    blind_sectors_deg: [""]
+
+    range_min: 0.25          # altındaki dönüşler gövde/su yansıması
+    range_max: 12.0          # launch modele göre ezer
+    timeout_sec: 2.0
+
+# ───────── Otopilot ─────────
+pymavlink_controller_node:
+  ros__parameters:
+    serial_port: "/dev/idaws_pixhawk"   # udev sabit adı; launch ezebilir
+    baud_rate: 115200
+    system_id: 1
+    component_id: 1
+
+# ───────── Görüntü ─────────
+yolo_vision_node:
+  ros__parameters:
+    use_yolo: false
+    model_path: "/home/jetson/models/best.pt"
+    camera_index: 0
+    confidence_threshold: 0.45
+    record_dir: "/home/jetson/idaws_logs"
+    input_width: 640
+    input_height: 480
+    video_source: "device"              # kamerayı fiziksel olarak açan TEK node
+    camera_topic: "/camera/image_raw"
+    annotated_topic: "vision/image_annotated"
+    publish_annotated: true
+    gstreamer_port: 5400
+
+# ───────── Görev yönetimi ─────────
+mission_manager_node:
+  ros__parameters:
+    json_serial_port: "/dev/idaws_json"
+    json_baud_rate: 57600
+    parkur1_timeout_sec: 300.0
+    parkur2_timeout_sec: 300.0
+
+# ───────── Engelden kaçınma ─────────
+collision_avoidance_node:
+  ros__parameters:
+    # safety_radius / danger_radius TABAN değerlerdir; üzerine anlık durma
+    # mesafesi (v·t_tepki + v²/(2·a_yavaslama)) eklenir.
+    safety_radius: 2.0
+    danger_radius: 1.0
+    reaction_time_sec: 1.0
+    max_decel: 1.5
+    max_safety_radius: 10.0             # LiDAR menzilinin altında kalmalı
+    limit_speed_to_sensor_range: true
+    speed_topic: "telemetry/groundspeed"
+    max_speed: 1.0
+    num_sectors: 72
+    goal_weight: 1.0
+    obstacle_weight: 2.0
+    camera_fov_deg: 60.0
+
+# ───────── Şartname kayıtları ─────────
+mission_logger_node:
+  ros__parameters:
+    log_dir: "/home/jetson/idaws_logs"
+
+lidar_logger_node:
+  ros__parameters:
+    scan_topic: "/scan"                 # filtrelenmiş tarama
+    log_dir: "/home/jetson/idaws_logs"
+    record_hz: 1.0                      # şartname: en az 1 Hz
+    record_video: true
+    render_size_px: 600
+    cluster_gap_base: 0.35
+    cluster_gap_factor: 0.06
+    cluster_min_points: 3
+    max_cluster_range: 12.0
+    map_size_m: 24.0
+    map_resolution: 0.1
+    inflation_radius: 0.8
+
+# ───────── Web paneli ─────────
+web_ui_node:
+  ros__parameters:
+    web_port: 5000
+    # "ros": görüntüyü topic'ten alır. Sahada bu ŞART — "device" seçilirse
+    # yolo_vision_node ile aynı /dev/video0'ı açmaya çalışır ve ikisinden
+    # biri kamerayı hiç alamaz.
+    video_source: "ros"
+    camera_topic: "/camera/image_raw"
+    annotated_topic: "vision/image_annotated"
+    gstreamer_port: 5400
+    camera_index: 0
+    jpeg_quality: 70
+    stream_fps: 15.0
+    scan_topic: "/scan"
+    lidar_max_points: 360
+    safety_radius: 2.0
+    danger_radius: 1.0

@@ -1,0 +1,22 @@
+[Unit]
+Description=IDAWS Jetson hotspot (erisim noktasi + internet paylasimi)
+# NetworkManager hazir olmadan nmcli calismaz.
+After=NetworkManager.service
+Requires=NetworkManager.service
+# systemd 229'dan beri bu iki anahtar [Unit] bolumunde olmak zorunda.
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# install.sh bu yolu gercek kurulum dizinine gore yazar.
+ExecStart=@INSTALL_DIR@/network/hotspot.sh up
+ExecStop=@INSTALL_DIR@/network/hotspot.sh down
+# NetworkManager acilista arayuzu gec hazir edebiliyor; ilk deneme
+# basarisiz olursa birkac kez tekrar dene.
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

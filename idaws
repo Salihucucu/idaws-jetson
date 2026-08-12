@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+# ─────────────────────────────────────────────────────────────────────────────
+# IDAWS — saha komut satiri
+#
+#   idaws start            otonomi yigini baslat (on planda, Ctrl-C ile dur)
+#   idaws stop             calisan yigini durdur
+#   idaws status           node'lar, portlar, hotspot, panel adresi
+#   idaws logs             servis loglarini izle
+#   idaws lidar            LiDAR teshisi (zincirin nerede koptugu)
+#   idaws serial           bagli seri cihazlarin kimlikleri
+#   idaws hotspot up|down|status
+#   idaws enable           acilista otomatik baslat
+#   idaws disable          otomatik baslatmayi kapat
+#   idaws update           idaws + sllidar depolarini guncelle ve yeniden derle
+#   idaws recordings       sartname teslim dosyalarini listele
+# ─────────────────────────────────────────────────────────────────────────────
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+IDAWS_WS="${IDAWS_WS:-$HOME/idaws_ws}"
+IDAWS_LOG_DIR="${IDAWS_LOG_DIR:-$IDAWS_WS/recordings}"
+
+red() { printf '\033[31m%s\033[0m\n' "$*"; }
+grn() { printf '\033[32m%s\033[0m\n' "$*"; }
+ylw() { printf '\033[33m%s\033[0m\n' "$*"; }
+
+export IDAWS_WS IDAWS_LOG_DIR
+
+case "${1:-status}" in
+
+start)
+    if systemctl is-active --quiet idaws.service 2>/dev/null; then
+        ylw "idaws.service zaten calisiyor — once 'idaws stop' de."
+        exit 1
+    fi
+    exec "$HERE/scripts/run-stack.sh"
+    ;;
+
+stop)
+    if systemctl is-active --quiet idaws.service 2>/dev/null; then
+        grn "idaws.service durduruluyor..."
+        sudo systemctl stop idaws.service
+    fi
+    # Elle baslatilmis olabilir. SIGINT gonderiyoruz: node'lar bu sinyalde
+    # destroy_node() calistirip mp4 kayitlarini kapatiyor. SIGTERM/SIGKILL
+    # kullanilirsa moov atom'u yazilmaz ve teslim dosyalari bozuk kalir.
+    if pgrep -f 'idaws_nodes/lib/idaws_nodes/' >/dev/null 2>&1; then
+        grn "node'lara SIGINT gonderiliyor (kayitlar kapansin diye)..."
+        pkill -INT -f 'idaws_nodes/lib/idaws_nodes/' 2>/dev/null || true
+        pkill -INT -f 'idaws_jetson/lib/idaws_jetson/' 2>/dev/null || true
+        for _ in $(seq 1 75); do
+            pgrep -f 'idaws_nodes/lib/idaws_nodes/' >/dev/null 2>&1 || break
+            sleep 0.2
+        done
+    fi
+    pkill -INT -f 'ros2 launch idaws_jetson' 2>/dev/null || true
+    pkill -TERM -f 'sllidar_node' 2>/dev/null || true
+    grn "Durduruldu."
+    ;;
+
+status)
+    echo "═══════════════════════════════════════════════════════════"
+    echo " IDAWS durum"
+    echo "═══════════════════════════════════════════════════════════"
+    echo
+    echo "Workspace : $IDAWS_WS"
+    echo "Kayitlar  : $IDAWS_LOG_DIR"
+    echo
+
+    echo "── Servis ──"
+    if systemctl list-unit-files 2>/dev/null | grep -q '^idaws\.service'; then
+        printf '  durum   : %s\n' "$(systemctl is-active idaws.service 2>/dev/null)"
+        printf '  acilista: %s\n' "$(systemctl is-enabled idaws.service 2>/dev/null)"
+    else
+        ylw "  idaws.service kurulu degil (elle 'idaws start' ile calistirabilirsin)"
+    fi
+    echo
+
+    echo "── Seri portlar ──"
+    for d in idaws_lidar idaws_pixhawk idaws_json; do
+        if [ -e "/dev/$d" ]; then
+            grn "  /dev/$d → $(readlink -f "/dev/$d")"
+        else
+            ylw "  /dev/$d yok"
+        fi
+    done
+    echo
+
+    echo "── Node'lar ──"
+    any=0
+    for n in sllidar_node scan_filter_node pymavlink_controller_node \
+             yolo_vision_node collision_avoidance_node mission_manager_node \
+             mission_logger_node lidar_logger_node web_ui_node; do
+        if pgrep -f "$n" >/dev/null 2>&1; then grn "  $n"; any=1; else ylw "  $n (kapali)"; fi
+    done
+    [ "$any" -eq 0 ] && echo "  → yigin calismiyor: idaws start"
+    echo
+
+    echo "── Ag ──"
+    "$HERE/network/hotspot.sh" status 2>/dev/null | sed 's/^/  /'
+    ;;
+
+logs)
+    if systemctl is-active --quiet idaws.service 2>/dev/null; then
+        exec journalctl -u idaws.service -f -n 200
+    elif [ -f "$IDAWS_LOG_DIR/idaws-service.log" ]; then
+        exec tail -f -n 200 "$IDAWS_LOG_DIR/idaws-service.log"
+    else
+        ylw "Log bulunamadi. Yigin on planda calisiyorsa loglar o terminalde."
+        exit 1
+    fi
+    ;;
+
+lidar)   exec "$HERE/scripts/lidar-check.sh" ;;
+serial)  exec "$HERE/scripts/detect-serial.sh" ;;
+hotspot) shift; exec "$HERE/network/hotspot.sh" "${1:-status}" ;;
+
+enable)
+    sudo systemctl enable idaws.service idaws-hotspot.service
+    grn "Acilista otomatik baslatma acildi (yigin + hotspot)."
+    ;;
+
+disable)
+    sudo systemctl disable idaws.service idaws-hotspot.service
+    grn "Otomatik baslatma kapatildi."
+    ;;
+
+update)
+    grn "Depolar guncelleniyor..."
+    for d in "$IDAWS_WS/src/idaws" "$IDAWS_WS/src/sllidar_ros2" "$HERE"; do
+        [ -d "$d/.git" ] || continue
+        echo "  → $d"
+        git -C "$d" pull --ff-only || ylw "    guncellenemedi (yerel degisiklik olabilir)"
+    done
+    grn "Yeniden derleniyor..."
+    # ROS setup betikleri tanimsiz degiskene dokunuyor — `set -u` gecici kapali.
+    set +u
+    # shellcheck disable=SC1091
+    source /opt/ros/humble/setup.bash
+    set -u
+    ( cd "$IDAWS_WS" && colcon build --symlink-install ) || { red "Derleme basarisiz."; exit 1; }
+    grn "Tamam. Calisan yigin varsa yeniden baslat: idaws stop && idaws start"
+    ;;
+
+recordings)
+    echo "Kayit dizini: $IDAWS_LOG_DIR"
+    echo
+    if [ -d "$IDAWS_LOG_DIR" ] && [ -n "$(ls -A "$IDAWS_LOG_DIR" 2>/dev/null)" ]; then
+        ls -lh "$IDAWS_LOG_DIR" | tail -n +2
+        echo
+        echo "Sartname teslimleri:"
+        for pat in 'detect_*.mp4:Dosya 1 — islenmis kamera' \
+                   'mission_*.csv:Dosya 2 — telemetri' \
+                   'costmap_*.mp4:Dosya 3 — lokal engel haritasi' \
+                   'lidar_*.mp4:Diger otonomi sensoru — LiDAR kumeleme'; do
+            glob="${pat%%:*}"; desc="${pat#*:}"
+            # shellcheck disable=SC2086
+            if compgen -G "$IDAWS_LOG_DIR/$glob" >/dev/null; then
+                grn "  $desc"
+            else
+                ylw "  $desc  → YOK"
+            fi
+        done
+    else
+        ylw "Kayit yok. Yigin en az bir kez calismis olmali."
+    fi
+    ;;
+
+-h|--help|help)
+    sed -n '3,20p' "$(readlink -f "${BASH_SOURCE[0]}")" | sed 's/^# \?//'
+    ;;
+
+*)
+    red "Bilinmeyen komut: $1"
+    echo "Yardim: idaws --help"
+    exit 1
+    ;;
+esac

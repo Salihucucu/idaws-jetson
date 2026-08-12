@@ -1,0 +1,56 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# IDAWS — sabit seri port adları
+#
+# /dev/ttyUSB0 ve /dev/ttyUSB1 numaraları çekirdeğin cihazları görme SIRASINA
+# göre dağıtılır. Jetson'ı LiDAR takılıyken açarsan LiDAR ttyUSB0 olur; bir
+# sonraki açılışta telemetri modemi önce enumerate edilirse numaralar yer
+# değiştirir ve otonomi LiDAR yerine modeme bağlanmaya çalışır. Sahada bunun
+# belirtisi "LiDAR açılmıyor" değil, sessizce boş kalan bir /scan topic'idir.
+#
+# Bu kurallar her cihaza sabit bir sembolik ad verir:
+#   /dev/idaws_lidar    — Slamtec LiDAR
+#   /dev/idaws_pixhawk  — Pixhawk / uçuş kontrolcüsü
+#   /dev/idaws_json     — telemetri / JSON seri hattı (varsa)
+#
+# Kurulum:  sudo ./install.sh   (veya elle)
+#   sudo cp udev/99-idaws-serial.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload-rules && sudo udevadm trigger
+#
+# Doğrulama:  ls -l /dev/idaws_*
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ───────── Slamtec LiDAR ─────────
+# A1/A2/C1 kartlarında Silicon Labs CP2102 köprüsü bulunur.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", \
+    SYMLINK+="idaws_lidar", MODE="0666", GROUP="dialout"
+
+# S1/S2/S3 kartlarında CP2102N kullanılır.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea71", \
+    SYMLINK+="idaws_lidar", MODE="0666", GROUP="dialout"
+
+# ───────── Pixhawk / uçuş kontrolcüsü ─────────
+# ArduPilot USB kimlikleri: 3DR (26ac), PX4/Pixhawk (1209:5741), CubePilot (2dae).
+SUBSYSTEM=="tty", ATTRS{idVendor}=="26ac", SYMLINK+="idaws_pixhawk", MODE="0666", GROUP="dialout"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="5741", \
+    SYMLINK+="idaws_pixhawk", MODE="0666", GROUP="dialout"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="2dae", SYMLINK+="idaws_pixhawk", MODE="0666", GROUP="dialout"
+
+# ───────── Telemetri / JSON seri hattı ─────────
+# FTDI FT232 tabanlı yaygın telemetri modemleri.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6001", \
+    SYMLINK+="idaws_json", MODE="0666", GROUP="dialout"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# AYNI KÖPRÜDEN İKİ CİHAZ VARSA
+#
+# İki CP2102 adaptör taktıysan (ör. LiDAR + telemetri) yukarıdaki VID/PID
+# kuralı ikisine birden uyar ve /dev/idaws_lidar rastgele birine bağlanır.
+# O zaman seri numarayla ayırt et:
+#
+#   ./scripts/detect-serial.sh          → her cihazın ID_SERIAL_SHORT değeri
+#
+# ve VID/PID satırını şu şekilde ATTRS{serial} ile daralt:
+#
+#   SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", \
+#       ATTRS{serial}=="0001", SYMLINK+="idaws_lidar", MODE="0666"
+# ─────────────────────────────────────────────────────────────────────────────
