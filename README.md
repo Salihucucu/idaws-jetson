@@ -15,9 +15,14 @@ cd idaws-jetson
 ./install.sh
 ```
 
-`install.sh` sırasıyla: bağımlılıkları kurar → `~/idaws_ws` altına **idaws** ve
-**sllidar_ros2** depolarını klonlar → colcon ile derler → udev kurallarını ve
-systemd birimlerini yerleştirir.
+`install.sh` sırasıyla: bağımlılıkları kurar → `~/idaws_ws` altına **idaws**
+deposunu klonlar → colcon ile derler → udev kurallarını ve systemd birimlerini
+yerleştirir.
+
+> **`sllidar_ros2` klonlanmaz.** Jetson'da zaten kurulu olduğu ve elle
+> yönetildiği için üstüne yazılmıyor; kurulum sadece var mı diye bakıp yoksa
+> uyarıyor. Kendi kopyanı `~/idaws_ws/src/sllidar_ros2` altına koy, sonra
+> `./install.sh build`.
 
 Ardından:
 
@@ -168,9 +173,20 @@ udev kuralları sabit ad verir:
 
 | Ad | Cihaz |
 |---|---|
-| `/dev/idaws_lidar` | Slamtec LiDAR |
+| `/dev/idaws_lidar` — ayrıca `/dev/rplidar` | Slamtec LiDAR |
 | `/dev/idaws_pixhawk` | Pixhawk |
 | `/dev/idaws_json` | Telemetri / JSON seri hattı |
+
+### USB izni
+
+Kurallar portu `MODE="0666"` ile açıyor, yani **izin işi bir kez halloluyor**.
+Varsayılan davranışta `/dev/ttyUSB*` yalnız root ve `dialout` grubuna açık olur;
+her takışta ya da her yeniden başlatmada `sudo chmod 666 /dev/ttyUSB0` demek
+gerekir, yoksa `sllidar_node` porta erişemez.
+
+`/dev/rplidar` adı da veriliyor — Slamtec'in `scripts/rplidar.rules` dosyasının
+kullandığı ad bu. Yani `sllidar_ros2` içindeki `create_udev_rules.sh`'i ayrıca
+çalıştırmana gerek yok, örnek launch dosyaları da olduğu gibi çalışır.
 
 Bir ad oluşmadıysa cihaz kimliğini gör ve kuralı daralt:
 

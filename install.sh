@@ -9,7 +9,7 @@
 #
 # Yaptiklari:
 #   1. ROS 2 Humble ve sistem bagimliliklarini dogrular/kurar
-#   2. ~/idaws_ws olusturur; idaws ve sllidar_ros2 depolarini klonlar
+#   2. ~/idaws_ws olusturur; idaws deposunu klonlar (sllidar_ros2 ELLE eklenir)
 #   3. Bu depodaki idaws_jetson paketini workspace'e baglar
 #   4. colcon ile derler
 #   5. udev kurallarini kurar (/dev/idaws_lidar, /dev/idaws_pixhawk)
@@ -23,9 +23,10 @@ LOG_DIR="${IDAWS_LOG_DIR:-$IDAWS_WS/recordings}"
 RUN_USER="${SUDO_USER:-$USER}"
 
 IDAWS_REPO="${IDAWS_REPO:-https://github.com/Salihucucu/idaws.git}"
-SLLIDAR_REPO="${SLLIDAR_REPO:-https://github.com/Slamtec/sllidar_ros2.git}"
-# Slamtec surumu sabitlenmistir; upstream degisse bile ayni davranis.
-SLLIDAR_REF="${SLLIDAR_REF:-34300099fadfc772965962dec837bf436706188f}"
+
+# sllidar_ros2 BU BETIK TARAFINDAN KLONLANMAZ. Jetson'da zaten kurulu ve elle
+# yonetiliyor; ustune yazmak yerel degisiklikleri silebilirdi. Yalnizca
+# workspace'de olup olmadigi denetlenir.
 
 red() { printf '\033[31m%s\033[0m\n' "$*"; }
 grn() { printf '\033[32m%s\033[0m\n' "$*"; }
@@ -97,8 +98,22 @@ step_workspace() {
     hdr "Workspace: $IDAWS_WS"
     mkdir -p "$IDAWS_WS/src" "$LOG_DIR"
 
-    clone_or_update "$IDAWS_REPO"    "$IDAWS_WS/src/idaws"
-    clone_or_update "$SLLIDAR_REPO"  "$IDAWS_WS/src/sllidar_ros2" "$SLLIDAR_REF"
+    clone_or_update "$IDAWS_REPO" "$IDAWS_WS/src/idaws"
+
+    # sllidar_ros2 elle ekleniyor — burada sadece var mi diye bakiyoruz.
+    if [ -d "$IDAWS_WS/src/sllidar_ros2" ]; then
+        grn "sllidar_ros2 bulundu (elle yonetiliyor, dokunulmadi)"
+    # `ros2 pkg prefix` KULLANILMIYOR: bu noktada ROS ortami source edilmedigi
+    # icin ros2 komutu PATH'te olmayabilir ve kurulu paket "yok" gorunurdu.
+    elif [ -d /opt/ros/humble/share/sllidar_ros2 ] \
+         || compgen -G "$IDAWS_WS/install/sllidar_ros2" >/dev/null; then
+        grn "sllidar_ros2 sistemde kurulu (workspace disinda)"
+    else
+        ylw "sllidar_ros2 BULUNAMADI."
+        ylw "LiDAR surucusu olmadan /scan bos kalir ve otonomi engel goremez."
+        ylw "Kendi kopyani su dizine koy, sonra: ./install.sh build"
+        ylw "  $IDAWS_WS/src/sllidar_ros2"
+    fi
 
     # Bu depodaki ROS paketini workspace'e BAGLA (kopyalama). Boylece burada
     # yaptigin duzenleme derlemeye dogrudan yansir ve iki kopya arasinda

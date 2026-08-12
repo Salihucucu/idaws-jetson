@@ -12,7 +12,7 @@
 #   idaws hotspot up|down|status
 #   idaws enable           acilista otomatik baslat
 #   idaws disable          otomatik baslatmayi kapat
-#   idaws update           idaws + sllidar depolarini guncelle ve yeniden derle
+#   idaws update           idaws deposunu guncelle ve yeniden derle
 #   idaws recordings       sartname teslim dosyalarini listele
 # ─────────────────────────────────────────────────────────────────────────────
 set -uo pipefail
@@ -139,7 +139,9 @@ disable)
 
 update)
     grn "Depolar guncelleniyor..."
-    for d in "$IDAWS_WS/src/idaws" "$IDAWS_WS/src/sllidar_ros2" "$HERE"; do
+    # sllidar_ros2 KASITLI OLARAK DISARIDA: elle yonetiliyor, otomatik pull
+    # yerel degisiklikleri ezebilir.
+    for d in "$IDAWS_WS/src/idaws" "$HERE"; do
         [ -d "$d/.git" ] || continue
         echo "  → $d"
         git -C "$d" pull --ff-only || ylw "    guncellenemedi (yerel degisiklik olabilir)"

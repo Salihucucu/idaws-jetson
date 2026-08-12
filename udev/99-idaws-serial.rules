@@ -20,13 +20,26 @@
 # ─────────────────────────────────────────────────────────────────────────────
 
 # ───────── Slamtec LiDAR ─────────
+# MODE="0666" USB İZNİ SORUNUNU KALICI OLARAK ÇÖZER. Varsayılan olarak
+# /dev/ttyUSB* yalnız root ve dialout grubuna açılır; her takışta ya da her
+# yeniden başlatmada "sudo chmod 666 /dev/ttyUSB0" çalıştırmak gerekir, yoksa
+# sllidar_node porta erişemez. Bu kural izni udev seviyesinde verdiği için
+# bir daha elle bir şey yapmaya gerek kalmaz.
+#
+# İki sembolik ad birden veriliyor:
+#   idaws_lidar — bu depodaki launch dosyalarının kullandığı ad
+#   rplidar     — Slamtec'in kendi scripts/rplidar.rules dosyasındaki ad;
+#                 sllidar_ros2'nin örnek launch'ları ve belgeleri bunu bekler,
+#                 böylece Slamtec'in create_udev_rules.sh'ini ayrıca
+#                 çalıştırmaya gerek kalmaz.
+#
 # A1/A2/C1 kartlarında Silicon Labs CP2102 köprüsü bulunur.
 SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", \
-    SYMLINK+="idaws_lidar", MODE="0666", GROUP="dialout"
+    SYMLINK+="idaws_lidar", SYMLINK+="rplidar", MODE="0666", GROUP="dialout"
 
 # S1/S2/S3 kartlarında CP2102N kullanılır.
 SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea71", \
-    SYMLINK+="idaws_lidar", MODE="0666", GROUP="dialout"
+    SYMLINK+="idaws_lidar", SYMLINK+="rplidar", MODE="0666", GROUP="dialout"
 
 # ───────── Pixhawk / uçuş kontrolcüsü ─────────
 # ArduPilot USB kimlikleri: 3DR (26ac), PX4/Pixhawk (1209:5741), CubePilot (2dae).
