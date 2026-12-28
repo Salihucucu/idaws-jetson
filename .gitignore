@@ -21,3 +21,6 @@ logs/
 
 # Claude Code yerel ayarları
 .claude/
+
+# Hotspot sifresi
+network/wifi_password

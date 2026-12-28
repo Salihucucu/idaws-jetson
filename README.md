@@ -32,7 +32,16 @@ idaws start           # otonomi yığınını başlat
 idaws enable          # açılışta otomatik başlasın
 ```
 
-Panel: **http://10.42.0.1:5000** — SSID `IDAWS-USV`, şifre `idaws2026`.
+Panel: **http://10.42.0.1:5000** — SSID `IDAWS-USV`.
+
+Hotspot şifresi depoda tutulmaz. İlk açılışta rastgele üretilir ve
+`network/wifi_password` dosyasına yazılır. Değiştirmek için:
+
+```bash
+idaws hotspot password              # rastgele üret
+idaws hotspot password YENI_SIFRE   # kendin belirle (8-63 karakter)
+idaws hotspot up                    # yeni şifreyle yeniden aç
+```
 
 ---
 

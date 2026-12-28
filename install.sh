@@ -238,7 +238,9 @@ case "${1:-all}" in
 
  2) Hotspot'u ac:
       idaws hotspot up
-    Panel: http://10.42.0.1:5000  (SSID IDAWS-USV / sifre idaws2026)
+    Panel: http://10.42.0.1:5000  (SSID IDAWS-USV)
+    Sifre ilk acilista uretilir: network/wifi_password
+    Degistirmek icin: idaws hotspot password
 
  3) Acilista otomatik baslasin:
       idaws enable

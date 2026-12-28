@@ -9,7 +9,7 @@
 #   idaws lidar            LiDAR teshisi (zincirin nerede koptugu)
 #   idaws motor            motor/itki testi — suya indirmeden once
 #   idaws serial           bagli seri cihazlarin kimlikleri
-#   idaws hotspot up|down|status
+#   idaws hotspot up|down|status|password
 #   idaws enable           acilista otomatik baslat
 #   idaws disable          otomatik baslatmayi kapat
 #   idaws update           idaws deposunu guncelle ve yeniden derle
@@ -125,7 +125,7 @@ motor)
     fi
     exec python3 "$HERE/scripts/motor_test.py" "$@"
     ;;
-hotspot) shift; exec "$HERE/network/hotspot.sh" "${1:-status}" ;;
+hotspot) shift; exec "$HERE/network/hotspot.sh" "${@:-status}" ;;
 
 enable)
     sudo systemctl enable idaws.service idaws-hotspot.service

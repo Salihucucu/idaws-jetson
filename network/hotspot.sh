@@ -5,6 +5,7 @@
 #   ./network/hotspot.sh up       hotspot'u ac
 #   ./network/hotspot.sh down     kapat
 #   ./network/hotspot.sh status   durumu goster
+#   ./network/hotspot.sh password [YENI]   sifreyi degistir (bos: rastgele uret)
 #
 # Panele baglanmak icin telefondan/dizustunden IDAWS-USV agina gir, sonra:
 #   http://10.42.0.1:5000    (veya http://idaws.local:5000)
@@ -19,7 +20,10 @@
 set -uo pipefail
 
 SSID="${IDAWS_SSID:-IDAWS-USV}"
-PASSWORD="${IDAWS_WIFI_PASS:-idaws2026}"
+# Sifre depoda TUTULMAZ. Oncelik: IDAWS_WIFI_PASS > network/wifi_password.
+PASS_FILE="${IDAWS_WIFI_PASS_FILE:-$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)/wifi_password}"
+PASSWORD="${IDAWS_WIFI_PASS:-}"
+if [ -z "$PASSWORD" ] && [ -r "$PASS_FILE" ]; then PASSWORD="$(cat "$PASS_FILE")"; fi
 WIFI_IFACE="${IDAWS_WIFI_IFACE:-}"
 BAND="${IDAWS_WIFI_BAND:-bg}"        # bg = 2.4 GHz (menzil), a = 5 GHz (hiz)
 CHANNEL="${IDAWS_WIFI_CHANNEL:-6}"
@@ -31,6 +35,24 @@ grn() { printf '\033[32m%s\033[0m\n' "$*"; }
 ylw() { printf '\033[33m%s\033[0m\n' "$*"; }
 
 command -v nmcli >/dev/null || { red "nmcli yok — NetworkManager kurulu degil."; exit 1; }
+
+profile_exists() { nmcli -t -f NAME connection show 2>/dev/null | grep -qx "$CON_NAME"; }
+
+# WPA2 sifresi 8-63 karakter olmak zorunda.
+check_password() {
+    if [ "${#PASSWORD}" -lt 8 ] || [ "${#PASSWORD}" -gt 63 ]; then
+        red "Hotspot sifresi 8-63 karakter olmali."; exit 1
+    fi
+}
+
+generate_password() { od -An -N8 -tx1 /dev/urandom | tr -d ' \n'; }
+
+save_password() {
+    ( umask 077; printf '%s\n' "$PASSWORD" > "$PASS_FILE" ) \
+        || { red "Sifre kaydedilemedi: $PASS_FILE"; exit 1; }
+    # Servis root olarak yazarsa dosya klasorun sahibine ait kalsin.
+    chown --reference="$(dirname "$PASS_FILE")" "$PASS_FILE" 2>/dev/null || true
+}
 
 # ─── Wi-Fi arayuzunu bul ───
 detect_wifi() {
@@ -66,9 +88,25 @@ up)
         grn "Internet kaynagi: $UPLINK — hotspot istemcilerine NAT ile aktarilacak."
     fi
 
+    # Sifre tanimli degilse: calisan profilin sifresine dokunma (sahada panele
+    # erisim kesilmesin); profil de yoksa rastgele bir sifre uret.
+    PSK_ARGS=()
+    if [ -z "$PASSWORD" ] && profile_exists; then
+        ylw "Kayitli sifre yok, profildeki mevcut sifre korunuyor."
+        ylw "Eski varsayilan sifre herkese acikti. Degistir: idaws hotspot password"
+    else
+        if [ -z "$PASSWORD" ]; then
+            PASSWORD="$(generate_password)"
+            save_password
+            grn "Yeni hotspot sifresi uretildi: $PASS_FILE"
+        fi
+        check_password
+        PSK_ARGS=(wifi-sec.psk "$PASSWORD")
+    fi
+
     # Ayni profil varsa yeniden olusturma; ayarlari guncelle. Boylece elle
     # yapilan degisiklikler (kanal, sifre) her caliştirmada sifirlanmaz.
-    if nmcli -t -f NAME connection show 2>/dev/null | grep -qx "$CON_NAME"; then
+    if profile_exists; then
         grn "Mevcut profil guncelleniyor: $CON_NAME"
         nmcli connection modify "$CON_NAME" \
             connection.interface-name "$IFACE" \
@@ -77,7 +115,7 @@ up)
             wifi.band "$BAND" \
             wifi.channel "$CHANNEL" \
             wifi-sec.key-mgmt wpa-psk \
-            wifi-sec.psk "$PASSWORD" \
+            "${PSK_ARGS[@]}" \
             ipv4.method shared \
             ipv4.addresses "$AP_IP/24" \
             connection.autoconnect yes \
@@ -95,7 +133,7 @@ up)
             wifi.band "$BAND" \
             wifi.channel "$CHANNEL" \
             wifi-sec.key-mgmt wpa-psk \
-            wifi-sec.psk "$PASSWORD" \
+            "${PSK_ARGS[@]}" \
             ipv4.method shared \
             ipv4.addresses "$AP_IP/24" \
             || { red "Profil olusturulamadi."; exit 1; }
@@ -117,12 +155,32 @@ up)
     echo "════════════════════════════════════════════"
     echo "  IDAWS Hotspot aktif"
     echo "  SSID     : $SSID"
-    echo "  Sifre    : $PASSWORD"
+    # Servis ciktisi journal'a yazilir; sifre yalniz terminalde gosterilir.
+    if [ -t 1 ] && [ -n "$PASSWORD" ]; then
+        echo "  Sifre    : $PASSWORD"
+    else
+        echo "  Sifre    : $PASS_FILE"
+    fi
     echo "  Arayuz   : $IFACE  ($BAND, kanal $CHANNEL)"
     echo "  Panel    : http://$AP_IP:5000"
     [ -n "$UPLINK" ] && [ "$UPLINK" != "$IFACE" ] \
         && echo "  Internet : $UPLINK uzerinden paylasiliyor"
     echo "════════════════════════════════════════════"
+    ;;
+
+# ══════════════════════════ PASSWORD ══════════════════════════
+password)
+    PASSWORD="${2:-$(generate_password)}"
+    check_password
+    if profile_exists; then
+        nmcli connection modify "$CON_NAME" wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$PASSWORD" \
+            || { red "Profil guncellenemedi, sifre degismedi."; exit 1; }
+    fi
+    save_password
+    grn "Yeni hotspot sifresi: $PASSWORD"
+    echo "  Kaydedildi : $PASS_FILE"
+    echo "  Hotspot acildiginda gecerli olur: idaws hotspot up"
+    echo "  (Bagli cihazlar kopar, yeni sifreyle tekrar baglan.)"
     ;;
 
 # ════════════════════════════ DOWN ════════════════════════════
@@ -160,7 +218,7 @@ status)
 
 *)
     red "Bilinmeyen komut: ${1:-}"
-    echo "Kullanim: $0 [up|down|status]"
+    echo "Kullanim: $0 [up|down|status|password]"
     exit 1
     ;;
 esac
